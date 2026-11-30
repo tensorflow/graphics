@@ -13,6 +13,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ==============================================================================*/
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "rasterize_triangles_impl.h"
@@ -112,6 +114,7 @@ class RasterizeTrianglesOp : public OpKernel {
                         "shape (-1, 4)."));
     auto vertices_flat = vertices_tensor.flat<float>();
     const float* vertices = vertices_flat.data();
+    const int64_t vertex_count = vertices_tensor.dim_size(0);
 
     const Tensor& triangles_tensor = context->input(1);
     OP_REQUIRES(
@@ -121,7 +124,22 @@ class RasterizeTrianglesOp : public OpKernel {
             "RasterizeTriangles expects triangles to be a matrix."));
     auto triangles_flat = triangles_tensor.flat<int32_t>();
     const int32_t* triangles = triangles_flat.data();
-    const int triangle_count = triangles_flat.size() / 3;
+    OP_REQUIRES(
+        context,
+        triangles_tensor.dim_size(0) <= std::numeric_limits<int32_t>::max(),
+        InvalidArgument("RasterizeTriangles expects triangle count to fit in "
+                        "int32, got ",
+                        triangles_tensor.dim_size(0)));
+    const int32_t triangle_count =
+        static_cast<int32_t>(triangles_tensor.dim_size(0));
+    const int64_t num_triangle_indices = triangles_tensor.NumElements();
+    for (int64_t i = 0; i < num_triangle_indices; ++i) {
+      const int32_t vertex_index = triangles[i];
+      OP_REQUIRES(context, vertex_index >= 0 && vertex_index < vertex_count,
+                  InvalidArgument("Triangle vertex index ", vertex_index,
+                                  " is out of bounds for vertices of size ",
+                                  vertex_count, "."));
+    }
 
     Tensor* barycentric_tensor = nullptr;
     OP_REQUIRES_OK(

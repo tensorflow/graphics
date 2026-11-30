@@ -16,6 +16,7 @@ limitations under the License.
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace {
 
@@ -215,14 +216,19 @@ void RasterizeTrianglesImpl(const float* vertices, const int32_t* triangles,
                             float* barycentric_coordinates) {
   const float half_image_width = 0.5f * image_width;
   const float half_image_height = 0.5f * image_height;
+  const int64_t image_size = static_cast<int64_t>(image_height) * image_width;
   fixed_t unnormalized_matrix_inverse[9];
   fixed_t b_over_w[3];
   int left, right, bottom, top;
 
   for (int32_t triangle_id = 0; triangle_id < triangle_count; ++triangle_id) {
-    const int32_t v0_x_id = 4 * triangles[3 * triangle_id];
-    const int32_t v1_x_id = 4 * triangles[3 * triangle_id + 1];
-    const int32_t v2_x_id = 4 * triangles[3 * triangle_id + 2];
+    const int64_t triangle_offset = static_cast<int64_t>(3) * triangle_id;
+    const int64_t v0_x_id =
+        static_cast<int64_t>(4) * triangles[triangle_offset];
+    const int64_t v1_x_id =
+        static_cast<int64_t>(4) * triangles[triangle_offset + 1];
+    const int64_t v2_x_id =
+        static_cast<int64_t>(4) * triangles[triangle_offset + 2];
 
     const float v0x = vertices[v0_x_id];
     const float v0y = vertices[v0_x_id + 1];
@@ -284,9 +290,9 @@ void RasterizeTrianglesImpl(const float* vertices, const int32_t* triangles,
         float b0_next = b0;
         float b1_next = b1;
         float b2_next = b2;
-        const int pixel_idx0 = iy * image_width + ix;
+        const int64_t pixel_idx0 = static_cast<int64_t>(iy) * image_width + ix;
         for (int layer = 0; layer < num_layers; ++layer) {
-          const int pixel_idx = pixel_idx0 + image_height * image_width * layer;
+          const int64_t pixel_idx = pixel_idx0 + image_size * layer;
           if (z_next < z_buffer[pixel_idx]) {
             std::swap(z_next, z_buffer[pixel_idx]);
             std::swap(id_next, triangle_ids[pixel_idx]);
