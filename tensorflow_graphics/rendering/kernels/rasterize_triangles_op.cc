@@ -12,22 +12,26 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ==============================================================================*/
-#include <algorithm>
-#include <vector>
+#include <cstdint>
+#include <limits>
 
+#include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "rasterize_triangles_impl.h"
 #include "tensorflow/core/framework/op.h"
 #include "tensorflow/core/framework/op_kernel.h"
+#include "tensorflow/core/framework/op_requires.h"
+#include "tensorflow/core/framework/tensor.h"
+#include "tensorflow/core/framework/tensor_shape.h"
+#include "tensorflow/core/framework/types.h"
 
 using ::tensorflow::DEVICE_CPU;
 using ::tensorflow::OpKernel;
 using ::tensorflow::OpKernelConstruction;
 using ::tensorflow::OpKernelContext;
 using ::tensorflow::PartialTensorShape;
-using ::tensorflow::Status;
 using ::tensorflow::Tensor;
 using ::tensorflow::TensorShape;
-using ::tensorflow::errors::InvalidArgument;
 
 REGISTER_OP("RasterizeTriangles")
     .Input("vertices: float32")
@@ -77,17 +81,18 @@ class RasterizeTrianglesOp : public OpKernel {
       : OpKernel(context) {
     OP_REQUIRES_OK(context, context->GetAttr("image_width", &image_width_));
     OP_REQUIRES(context, image_width_ > 0,
-                InvalidArgument("Image width must be > 0, got ", image_width_));
+                absl::InvalidArgumentError(absl::StrCat(
+                    "Image width must be > 0, got ", image_width_)));
 
     OP_REQUIRES_OK(context, context->GetAttr("image_height", &image_height_));
-    OP_REQUIRES(
-        context, image_height_ > 0,
-        InvalidArgument("Image height must be > 0, got ", image_height_));
+    OP_REQUIRES(context, image_height_ > 0,
+                absl::InvalidArgumentError(absl::StrCat(
+                    "Image height must be > 0, got ", image_height_)));
 
     OP_REQUIRES_OK(context, context->GetAttr("num_layers", &num_layers_));
-    OP_REQUIRES(
-        context, num_layers_ > 0,
-        InvalidArgument("Number of layers must be > 0, got ", num_layers_));
+    OP_REQUIRES(context, num_layers_ > 0,
+                absl::InvalidArgumentError(absl::StrCat(
+                    "Number of layers must be > 0, got ", num_layers_)));
 
     int int_culling_mode;
     OP_REQUIRES_OK(context,
@@ -97,10 +102,13 @@ class RasterizeTrianglesOp : public OpKernel {
         int_culling_mode == static_cast<int>(FaceCullingMode::kNone) ||
             int_culling_mode == static_cast<int>(FaceCullingMode::kFront) ||
             int_culling_mode == static_cast<int>(FaceCullingMode::kBack),
-        InvalidArgument("Invalid face culling mode. Got ", int_culling_mode));
+        absl::InvalidArgumentError(
+            absl::StrCat("Invalid face culling mode. Got ", int_culling_mode)));
     face_culling_mode_ = static_cast<FaceCullingMode>(int_culling_mode);
   }
 
+  RasterizeTrianglesOp(const RasterizeTrianglesOp&) = delete;
+  RasterizeTrianglesOp& operator=(const RasterizeTrianglesOp&) = delete;
   ~RasterizeTrianglesOp() override {}
 
   void Compute(OpKernelContext* context) override {
@@ -108,20 +116,36 @@ class RasterizeTrianglesOp : public OpKernel {
     OP_REQUIRES(
         context,
         PartialTensorShape({-1, 4}).IsCompatibleWith(vertices_tensor.shape()),
-        InvalidArgument("RasterizeTriangles expects vertices to have "
-                        "shape (-1, 4)."));
+        absl::InvalidArgumentError(
+            "RasterizeTriangles expects vertices to have shape (-1, 4)."));
     auto vertices_flat = vertices_tensor.flat<float>();
     const float* vertices = vertices_flat.data();
+    const int64_t vertex_count = vertices_tensor.dim_size(0);
 
     const Tensor& triangles_tensor = context->input(1);
     OP_REQUIRES(
         context,
         PartialTensorShape({-1, 3}).IsCompatibleWith(triangles_tensor.shape()),
-        InvalidArgument(
+        absl::InvalidArgumentError(
             "RasterizeTriangles expects triangles to be a matrix."));
     auto triangles_flat = triangles_tensor.flat<int32_t>();
     const int32_t* triangles = triangles_flat.data();
-    const int triangle_count = triangles_flat.size() / 3;
+    OP_REQUIRES(
+        context,
+        triangles_tensor.dim_size(0) <= std::numeric_limits<int32_t>::max(),
+        absl::InvalidArgumentError(absl::StrCat(
+            "RasterizeTriangles expects triangle count to fit in int32, got ",
+            triangles_tensor.dim_size(0))));
+    const int32_t triangle_count =
+        static_cast<int32_t>(triangles_tensor.dim_size(0));
+    for (int64_t i = 0; i < triangles_tensor.NumElements(); ++i) {
+      const int32_t vertex_index = triangles[i];
+      OP_REQUIRES(
+          context, vertex_index >= 0 && vertex_index < vertex_count,
+          absl::InvalidArgumentError(absl::StrCat(
+              "Triangle vertex index ", vertex_index,
+              " is out of bounds for vertices of size ", vertex_count, ".")));
+    }
 
     Tensor* barycentric_tensor = nullptr;
     OP_REQUIRES_OK(
@@ -156,8 +180,6 @@ class RasterizeTrianglesOp : public OpKernel {
   }
 
  private:
-  TF_DISALLOW_COPY_AND_ASSIGN(RasterizeTrianglesOp);
-
   int image_width_;
   int image_height_;
   int num_layers_;
