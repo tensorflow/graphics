@@ -388,12 +388,12 @@ class DualQuaternionTest(test_case.TestCase):
     dual_quaternions = dual_quaternion.point_to_dual_quaternion(points)
 
     ones_vector = tf.ones_like(points)[..., 0]
-    zeros_vector = tf.zeros(tf.concat((tf.shape(points)[0:-1], [4]), -1),
-                            dtype=points.dtype)
+    zeros_vector = tf.zeros_like(points)
 
-    self.assertAllEqual(dual_quaternions[..., 0], ones_vector)
-    self.assertAllEqual(dual_quaternions[..., 1:5], zeros_vector)
-    self.assertAllEqual(dual_quaternions[..., 5:8], points)
+    self.assertAllEqual(dual_quaternions[..., 0:3], zeros_vector)
+    self.assertAllEqual(dual_quaternions[..., 3], ones_vector)
+    self.assertAllEqual(dual_quaternions[..., 4:7], points)
+    self.assertAllEqual(dual_quaternions[..., 7], zeros_vector[..., 0])
 
 
 if __name__ == "__main__":

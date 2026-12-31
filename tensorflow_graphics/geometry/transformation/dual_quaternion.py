@@ -451,12 +451,12 @@ def point_to_dual_quaternion(
         has_dim_equals=(-1, 3))
 
     ones_vector = tf.ones_like(point)[..., 0:1]
+    zeros_vector = tf.zeros_like(point)
 
+    # Quaternions are stored as [x, y, z, w]: the real part is the identity
+    # [0, 0, 0, 1] and the dual part is the pure quaternion [px, py, pz, 0].
     return tf.concat(
-        (ones_vector,
-         tf.zeros(tf.concat((tf.shape(point)[0:-1], [4]), -1),
-                  dtype=point.dtype),
-         point), -1)
+        (zeros_vector, ones_vector, point, zeros_vector[..., 0:1]), -1)
 
 
 # API contains all public functions and classes.
